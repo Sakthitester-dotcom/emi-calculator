@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Loan EMI Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+/* Credit Samadhaan colours: navy text, blue hero, green accent */
+:root{--brand:#1d4988;--ink:#152f54;--muted:#5a6f8f;--line:#dbe4f3;--bg:#f4f7fc;--card:#fff;--side:#edf4fc;--principal:#2556a2;--interest:#25a163;--danger:#b3261e;--ring:rgba(37,86,162,.3);color-scheme:light}
+*{box-sizing:border-box}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+.page{min-height:100vh;display:grid;place-items:start center;padding:24px 16px}
+.emi{width:100%;max-width:860px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.emi-head{padding:0}.brand{display:flex;align-items:center;min-height:68px;padding:10px 32px;background:#fff;border-bottom:1px solid var(--line)}.brand img{display:block;max-height:48px;max-width:240px;width:auto}.wordmark{font-weight:700;font-size:1.15rem;color:var(--brand)}.hero{padding:28px 32px 30px;color:#fff;background:linear-gradient(135deg,#2c5fab 0%,#1d4988 55%,#1a3e72 100%)}.hero h1{margin:0 0 6px;font-size:1.7rem;letter-spacing:-.01em}.hero p{margin:0;color:rgba(255,255,255,.85)}
+.emi-body{display:grid;grid-template-columns:1fr 1fr}
+.inputs{padding:24px 32px 32px;display:grid;gap:20px;align-content:start}
+.field label{display:block;font-weight:600;margin-bottom:6px}
+.control{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:transparent}
+.control:focus-within{border-color:var(--principal);outline:3px solid var(--ring)}
+.control.has-error{border-color:var(--danger)}
+.control input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:1.1rem;font-variant-numeric:tabular-nums;padding:12px 0;color:var(--ink)}
+.unit{color:var(--muted);font-size:.95rem;white-space:nowrap}.unit.prefix{margin-right:6px;font-size:1.1rem}
+.control select{border:0;outline:0;background:transparent;font:inherit;color:var(--ink);padding:10px 0 10px 8px;cursor:pointer}
+.control select option{color:#152f54}
+.hint{margin:6px 0 0;font-size:.85rem;color:var(--muted)}
+.error{margin:4px 0 0;font-size:.9rem;font-weight:600;color:var(--danger)}
+.results{padding:32px;background:var(--side);border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+.label{margin:0;color:var(--muted);font-weight:500}
+.emi-amount{margin:0 0 20px;font-size:clamp(2.4rem,9vw,3.2rem);font-weight:700;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.split{display:flex;gap:3px;height:12px;margin-bottom:20px}.split span{border-radius:6px;min-width:6px}
+.split-principal{background:var(--principal)}.split-interest{background:var(--interest)}
+.breakdown{margin:0;display:grid;gap:12px}.breakdown>div{display:flex;justify-content:space-between;gap:12px}
+.breakdown dt{display:flex;align-items:center;gap:8px;color:var(--muted)}.breakdown dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.breakdown .total{border-top:1px solid var(--line);padding-top:12px}.breakdown .total dt{color:var(--ink);font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}.dot.principal{background:var(--principal)}.dot.interest{background:var(--interest)}
+.empty{margin:0;color:var(--muted);font-size:1.05rem}
+@media (max-width:720px){.emi-body{grid-template-columns:1fr}.brand{padding:10px 20px}.hero{padding:22px 20px 24px}.inputs{padding:20px}.results{padding:24px 20px;border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="root" class="page"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script>
+const { useState } = React;
+const h = React.createElement;
+
+/* ---------- EMI logic ---------- */
+const LIMITS = { amount: [1000, 100000000], rate: [0, 50], months: [1, 360] };
+
+// EMI = P * r * (1+r)^n / ((1+r)^n - 1), r = yearly rate / 12 / 100.
+// EMI is rounded to the nearest rupee; totals are built from the rounded EMI.
+function calculateEmi(principal, annualRate, months) {
+  const r = annualRate / 12 / 100;
+  const raw = r === 0 ? principal / months
+    : (principal * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1);
+  const emi = Math.round(raw);
+  const totalPayable = emi * months;
+  return { emi, totalPayable, totalInterest: totalPayable - principal };
+}
+function parseNumber(t) {
+  const c = String(t).replace(/,/g, "").trim();
+  return c === "" ? NaN : Number(c);
+}
+function validateAmount(t) {
+  const v = parseNumber(t);
+  if (String(t).trim() === "") return "Enter the loan amount.";
+  if (Number.isNaN(v)) return "Use numbers only.";
+  if (v < LIMITS.amount[0] || v > LIMITS.amount[1]) return "Enter an amount between ₹1,000 and ₹10,00,00,000.";
+  return "";
+}
+function validateRate(t) {
+  const v = parseNumber(t);
+  if (String(t).trim() === "") return "Enter the interest rate.";
+  if (Number.isNaN(v)) return "Use numbers only.";
+  if (v < LIMITS.rate[0] || v > LIMITS.rate[1]) return "Enter a rate between 0% and 50% a year.";
+  return "";
+}
+function validateTenure(t, unit) {
+  const v = parseNumber(t);
+  if (String(t).trim() === "") return "Enter the loan tenure.";
+  if (Number.isNaN(v)) return "Use numbers only.";
+  if (!Number.isInteger(v)) return "Use a whole number.";
+  const m = unit === "years" ? v * 12 : v;
+  if (m < LIMITS.months[0] || m > LIMITS.months[1])
+    return unit === "years" ? "Enter a tenure between 1 and 30 years." : "Enter a tenure between 1 and 360 months.";
+  return "";
+}
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+
+/* ---------- UI ---------- */
+function Field(p) {
+  const describedBy = p.id + "-hint" + (p.error ? " " + p.id + "-error" : "");
+  return h("div", { className: "field" },
+    h("label", { htmlFor: p.id }, p.label),
+    h("div", { className: "control" + (p.error ? " has-error" : "") },
+      p.prefix,
+      h("input", {
+        id: p.id, type: "text", inputMode: "decimal", autoComplete: "off", value: p.value,
+        onChange: (e) => p.onChange(e.target.value), onBlur: p.onBlur,
+        "aria-invalid": p.error ? "true" : "false", "aria-describedby": describedBy
+      }),
+      p.suffix),
+    h("p", { id: p.id + "-hint", className: "hint" }, p.hint),
+    p.error ? h("p", { id: p.id + "-error", className: "error", role: "alert" }, p.error) : null
+  );
+}
+
+function EmiCalculator() {
+  const [amount, setAmount] = useState("500000");
+  const [rate, setRate] = useState("10.5");
+  const [tenure, setTenure] = useState("36");
+  const [unit, setUnit] = useState("months");
+  const [touched, setTouched] = useState({});
+  const [logoOk, setLogoOk] = useState(true);
+
+  const errors = { amount: validateAmount(amount), rate: validateRate(rate), tenure: validateTenure(tenure, unit) };
+  const isValid = !errors.amount && !errors.rate && !errors.tenure;
+  const touch = (n) => setTouched((t) => Object.assign({}, t, { [n]: true }));
+  const show = (n) => (touched[n] ? errors[n] : "");
+
+  const principal = parseNumber(amount);
+  const result = isValid
+    ? calculateEmi(principal, parseNumber(rate), unit === "years" ? parseNumber(tenure) * 12 : parseNumber(tenure))
+    : null;
+  const interestShare = result ? Math.round((result.totalInterest / result.totalPayable) * 100) : 0;
+
+  const row = (cls, label, value) =>
+    h("div", { className: cls },
+      h("dt", null, cls === "total" ? null : h("i", { className: "dot " + cls, "aria-hidden": "true" }), label),
+      h("dd", null, value));
+
+  return h("section", { className: "emi", "aria-labelledby": "emi-title" },
+    h("header", { className: "emi-head" },
+      h("div", { className: "brand" },
+        logoOk
+          ? h("img", { src: "logo.png", alt: "Credit Samadhaan", onError: () => setLogoOk(false) })
+          : h("span", { className: "wordmark" }, "Credit Samadhaan")),
+      h("div", { className: "hero" },
+        h("h1", { id: "emi-title" }, "Loan EMI calculator"),
+        h("p", null, "See what you will pay each month before you apply."))),
+    h("div", { className: "emi-body" },
+      h("form", { className: "inputs", noValidate: true, onSubmit: (e) => e.preventDefault() },
+        h(Field, { id: "amount", label: "Loan amount", hint: "₹1,000 to ₹10,00,00,000", value: amount,
+          onChange: (v) => { setAmount(v); touch("amount"); }, onBlur: () => touch("amount"), error: show("amount"),
+          prefix: h("span", { className: "unit prefix", "aria-hidden": "true" }, "₹") }),
+        h(Field, { id: "rate", label: "Interest rate", hint: "Yearly rate, 0% to 50%", value: rate,
+          onChange: (v) => { setRate(v); touch("rate"); }, onBlur: () => touch("rate"), error: show("rate"),
+          suffix: h("span", { className: "unit", "aria-hidden": "true" }, "% a year") }),
+        h(Field, { id: "tenure", label: "Loan tenure", hint: unit === "years" ? "1 to 30 years" : "1 to 360 months", value: tenure,
+          onChange: (v) => { setTenure(v); touch("tenure"); }, onBlur: () => touch("tenure"), error: show("tenure"),
+          suffix: h("select", { "aria-label": "Tenure unit", value: unit, onChange: (e) => setUnit(e.target.value) },
+            h("option", { value: "months" }, "Months"), h("option", { value: "years" }, "Years")) })),
+      h("div", { className: "results", "aria-live": "polite" },
+        result
+          ? [
+              h("p", { className: "label", key: "l" }, "Monthly EMI"),
+              h("p", { className: "emi-amount", key: "e" }, inr.format(result.emi)),
+              h("div", { className: "split", key: "s", role: "img",
+                "aria-label": "Of every 100 rupees you pay, " + (100 - interestShare) + " is principal and " + interestShare + " is interest." },
+                h("span", { className: "split-principal", style: { flexGrow: 100 - interestShare } }),
+                h("span", { className: "split-interest", style: { flexGrow: interestShare } })),
+              h("dl", { className: "breakdown", key: "b" },
+                row("principal", "Loan amount", inr.format(principal)),
+                row("interest", "Total interest", inr.format(result.totalInterest)),
+                row("total", "Total payable", inr.format(result.totalPayable)))
+            ]
+          : h("p", { className: "empty" }, "Fix the highlighted fields to see your monthly EMI and total interest."))));
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(h(EmiCalculator));
+</script>
+</body>
+</html>
